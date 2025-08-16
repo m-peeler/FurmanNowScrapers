@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup as soup
 import pymysql
 import feedparser
 import re
-from Utilities.WebConnectors import Scraper
+from Utilities.WebConnectors import Scraper, formConnections
 from datetime import datetime
 import datetime
 import pytz
@@ -204,6 +204,8 @@ def getCLPLinks():
         else: # Location given
             eventDict["location"] = desc[:desc.find("<br/>")-1]
             desc = desc[desc.find(">")+1:]
+            eventDict["location"] = re.sub(r'<[^>]+>', '', eventDict["location"])
+            eventDict["location"] = eventDict["location"].replace('&nbsp;', ' ').replace('&ndash;', '-')
             
         date = desc[desc.find(",")+2:]
         date = date[:date.find(" ",date.find(",")+2)-1]
@@ -226,6 +228,8 @@ def getCLPLinks():
         eventDict["description"] = description 
         
         organ = desc[desc.find("Organization"):]
+        organ = re.sub(r'<[^>]+>', '', organ)
+        organ = organ.replace('&nbsp;', ' ').replace('&ndash;', '-')
         eventDict["organization"] = organ[organ.find(";")+1:organ.find("<br/>")]
         eventDict["organization"] = eventDict["organization"].replace("&amp;","&")
         
@@ -238,19 +242,7 @@ def main():
     syncDinDict = getSyncDin()
     clpDict = getCLPLinks()
     
-    #code to add to DB
-    filename = '/home/csdaemon/aux/userCred.txt'
-    file = open(filename, 'r')
-    credentials = file.readlines()
-    username = credentials[0].strip()
-    password = credentials[1].strip()
-
-    connection = pymysql.connect(host='cs.furman.edu',
-                user=username,
-                password=password,
-                db='FUNOW',
-                charset='utf8mb4',
-                cursorclass=pymysql.cursors.DictCursor)
+    connection = formConnections()
     
     try:
             with connection.cursor() as cursor:
@@ -258,14 +250,14 @@ def main():
                 cursor.execute(removeSQL)
                 id = 1
                 for name,event in syncDinDict.items():
-                    insert =  "INSERT INTO clps (id,title,description,location,date,start,end,organization,eventType) "
+                    insert =  'INSERT INTO clps (id,title,description,location,date,start_time,end_time,organization,"eventType")'
                     vals = "VALUES ('"+str(id)+"', '"+event["title"]+"', '"+event["description"]+"', '"+event["location"]+"', '"+event["date"]+"', '"+event["start"]+"', '"+event["end"]+"', '"+event["organization"]+"', '"+event["eventType"]+"');"
                     insertSQL = insert+vals
                     id += 1
                     cursor.execute(insertSQL)
                     print(f'&:{event["title"]} @ {event["start"]} on {event["date"]}')
                 for name,event in clpDict.items():
-                    insert =  "INSERT INTO clps (id,title,description,location,date,start,end,organization,eventType) "
+                    insert =  'INSERT INTO clps (id,title,description,location,date,start_time,end_time,organization,"eventType")'
                     vals = "VALUES ('"+str(id)+"', '"+event["title"]+"', '"+event["description"]+"', '"+event["location"]+"', '"+event["date"]+"', '"+event["start"]+"', '"+event["end"]+"', '"+event["organization"]+"', '"+event["eventType"]+"');"
                     insertSQL = insert+vals
                     id += 1

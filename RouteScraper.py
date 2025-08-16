@@ -13,8 +13,8 @@ from Utilities.WebConnectors import Scraper, formConnections
 from Utilities.SQLQueryClasses import Insertable, Clearable, Queriable
 from Utilities.PositionClasses import Positioned, Directioned
 
-GREENLINK_WEBSITE = "https://greenlink.cadavl.com:4437/SWIV/GTA"
-URL_GREENLINK_STOPS_AND_ROUTE_AND_ID = "https://greenlink.cadavl.com:4437/SWIV/GTA/proxy/restWS/topo"
+GREENLINK_WEBSITE = "https://swiv.greenlink.cadavl.com/SWIV/GTA"
+URL_GREENLINK_STOPS_AND_ROUTE_AND_ID = "https://swiv.greenlink.cadavl.com/SWIV/GTA/proxy/restWS/topo" 
 
 SHUTTLE_WEBSITE = "https://furmansaferide.ridesystems.net/routes"
 CAMPUS_SHUTTLE_STOPS_AND_ROUTE = "https://furmansaferide.ridesystems.net/Services/JSONPRelay.svc/GetStops?apiKey=8882812681"
@@ -117,23 +117,30 @@ class RouteScraper(Scraper, Queriable):
         self.lineRoute = None
  
     def updateInto(self, table, connection, commit=True):
-        pline = []
-        for p in self.lineRoute:
-            pline.append((p.lat, p.lon))
-        
-        encodedPolyline = polyline.encode(pline)
-        self.routePolyline = encodedPolyline
+        try:
+            pline = [(p.lat, p.lon) for p in self.lineRoute]
+            self.routePolyline = polyline.encode(pline)
 
-        query = "UPDATE `" + table + "` SET name = %s, routePolyline = %s WHERE vehicleIndex = %s"
-        attrs = (self.lineName, self.routePolyline, self.idInTable)
-    
-        RouteScraper.query(connection, (query, attrs), commit)
-        
-        if self.stopsTable is not None:
-            self.lineRoute[0].clearFrom(self.stopsTable, connection)
-            for point in self.lineRoute:
-                if isinstance(point, LineStop):
-                    point.insertInto(self.stopsTable, connection)
+            query = """
+                UPDATE "{table}"
+                SET name = %s, "routePolyline" = %s
+                WHERE "vehicleIndex" = %s
+            """.format(table=table)
+            
+            attrs = (self.lineName, self.routePolyline, self.idInTable)
+            
+            RouteScraper.query(connection, (query, attrs), commit)
+            
+            if self.stopsTable is not None:
+                self.lineRoute[0].clearFrom(self.stopsTable, connection)
+                for point in self.lineRoute:
+                    if isinstance(point, LineStop):
+                        point.insertInto(self.stopsTable, connection)
+                        
+        except Exception as e:
+            if commit:  
+                connection.rollback()
+            raise RuntimeError(f"Failed to update {table}: {str(e)}") from e
                 
     def saveRouteToJSONFile(self, filepath):
         dct = {"lineName" : self.lineName,
@@ -476,11 +483,11 @@ class BusRouteScraper(RouteScraper):
 def main():
     a = ShuttleRouteScraper("Campus Shuttle", "Furman University Shuttle", 2)
     a.tryPull()
-    a.saveRouteToJSONFile("/home/csdaemon/aux/ShuttleRoute.json")
+    a.saveRouteToJSONFile("backend/aux/ShuttleRoute.json") # changed route from /home/csdaemon/aux
     
     b = BusRouteScraper("503 Bus", "503", 1)
     b.tryPull()
-    b.saveRouteToJSONFile("/home/csdaemon/aux/503Route.json")
+    b.saveRouteToJSONFile("backend/aux/503Route.json") # changed route
     
     connection = formConnections()
     for shut in [a, b]:

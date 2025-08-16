@@ -6,6 +6,8 @@ from datetime import datetime
 import calendar
 from pytz import timezone
 
+from Utilities.WebConnectors import formConnections
+
 tz = timezone('EST')
 dt = datetime.now(tz)
 
@@ -21,14 +23,7 @@ r = requests.get(url)
 html = r.text
 soup = BeautifulSoup(html, features="html.parser")
 
-filename = '/home/csdaemon/aux/userCred.txt'
-file = open(filename, 'r')
-credentials = file.readlines()
-username = credentials[0].strip()
-password = credentials[1].strip()
-
-connection = pymysql.connect(host='localhost', user=username, password=password, db='FUNOW',
-charset='utf8mb4', cursorclass=pymysql.cursors.DictCursor)
+connection = formConnections()
 
 fullnames = []
 meals = []
@@ -85,36 +80,45 @@ for i in range (0, len(fullnames)):
 print(D)
 
 try:
-	#for name in fullnames:
-	#	with connection.cursor() as cursor:
-	#		sql = "insert `foodService` (`fullname`) values (%s)"
-	##		cursor.execute(sql, (name))
-	#	connection.commit()
-	i = 0
-	for name in D:
-		with connection.cursor() as cursor:
-			sql = "SELECT id from foodService where fullname = (%s)"
-			cursor.execute(sql, name)
-			id = cursor.fetchone()
-			id = id['id']
-			sql = "delete from `times` where `id` = (%s)"
-			cursor.execute(sql, (id))
-		for j in range(0, len(D[name][0])):
-			print(j)
-			with connection.cursor() as cursor:
-				if  starts[i][j] == "":
-					sql = "insert `times` (`id`, `dayOfWeek`, `dayOrder`) values (%s, %s, %s)"
-					cursor.execute(sql, (id, "Mon-Sun", 0))
-				else:
-					sql = "insert `times` (`id`, `meal`, `start`, `end`, `dayOfWeek`, `dayOrder`) values (%s, %s, %s, %s, %s, %s)"
-					cursor.execute(sql, (id, meals[i][j], starts[i][j], ends[i][j], "Mon-Sun", 0))
-					print(meals[i][j])
-				connection.commit()
-				print('committed')
-		i += 1
-except Exception as e:
-	connection.rollback()
-	print(e)
+    for name in D:
+        with connection.cursor() as cursor:
+            try:
+                sql = 'SELECT id FROM "foodService" WHERE fullname = %s'
+                cursor.execute(sql, (name,))
+                result = cursor.fetchone()
+                
+                if not result:
+                    continue  
+                    
+                id = result[0]  
+                
+                sql = 'DELETE FROM "times" WHERE id = %s'
+                cursor.execute(sql, (id,))
+                
+                for j in range(len(D[name][0])):
+                    if not D[name][1][j]:  
+                        sql = """INSERT INTO "times" 
+                                (id, "dayOfWeek", "dayOrder") 
+                                VALUES (%s, %s, %s)"""
+                        cursor.execute(sql, (id, "Mon-Sun", 0))
+                    else:
+                        sql = """INSERT INTO "times" 
+                                (id, meal, start_time, end_time, "dayOfWeek", "dayOrder") 
+                                VALUES (%s, %s, %s, %s, %s, %s)"""
+                        cursor.execute(sql, (
+                            id, 
+                            D[name][0][j], 
+                            D[name][1][j], 
+                            D[name][2][j], 
+                            "Mon-Sun", 
+                            0
+                        ))
+                
+                connection.commit()
+            
+            except Exception as e:
+                connection.rollback()
+                print(f"Error processing {name}: {str(e)}")
+                raise  
 finally:
-	connection.close()
-
+    connection.close()

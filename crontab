@@ -1,0 +1,1 @@
+0 */4 * * * /bin/sh /app/updateAll.sh >> /var/log/cron.log 2>&1

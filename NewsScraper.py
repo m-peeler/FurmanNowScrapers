@@ -39,6 +39,7 @@ class Article(Insertable):
     
     LINK : ClassVar[str] = "link"
     VIDEO : ClassVar[str] = "video"
+
     
     def insertInto(self, table, connection, commit = True):
         attrs = [["title", self.title],
@@ -137,7 +138,7 @@ class NewsScraper(Scraper):
         with open(pdfTempFile, 'wb') as pdf:
             resp = Scraper.getSite(source)
             pdf.write(resp.content)
-        page = f"FUNow/articleImages/{fileName}"
+        page = f"../assets/articleImages/{fileName}"
         convert_from_path(pdfTempFile, 
                           output_folder="/home/csdaemon/www/FUNow/articleImages/", 
                           output_file=fileName, 
@@ -145,7 +146,7 @@ class NewsScraper(Scraper):
                           dpi=300, 
                           fmt='png')
         os.remove(pdfTempFile)
-        imagelink = f"https://cs.furman.edu/~csdaemon/{page}.png"
+        imagelink = f"{page}.png"
         return imagelink
 
 class ChristoScraper(NewsScraper):
@@ -265,7 +266,7 @@ class FurmanNewsScraper(NewsScraper):
             
     def getSummary(entry):
         summarySoup = soup(entry.summary, features="html.parser")
-        summary = summarySoup.findAll("p")[0].contents[0]
+        summary = summarySoup.find_all("p")[0].contents[0]
         return summary
     
     def getLink(entry):
@@ -364,7 +365,7 @@ class TocquevilleScraper(NewsScraper):
     
     def getSummary(blogEntry):
         summarySoup = soup(blogEntry.summary, features="html.parser")
-        summary = summarySoup.findAll("p")[0].contents[0]
+        summary = summarySoup.find_all("p")[0].contents[0]
         return summary
     
     def getImage(blogEntry):
@@ -431,7 +432,7 @@ class RileyScraper(NewsScraper):
     
     def getSummary(blogEntry):
         summarySoup = soup(blogEntry.summary, features="html.parser")
-        summary = summarySoup.findAll("p")[0].contents[0]
+        summary = summarySoup.find_all("p")[0].contents[0]
         return summary
     
     def getImage(entry):
@@ -680,7 +681,7 @@ class ShiScraper(NewsScraper):
         return articles
 
 def purgeOldArticles(connection, publisherID):
-    sql = f"DELETE FROM `{NEWS_TABLE}` WHERE `publisherID` = {publisherID}"
+    sql = f'DELETE FROM "{NEWS_TABLE}" WHERE "publisherID" = {publisherID}'
     with connection.cursor() as cursor:
         try:
             cursor.execute(sql)

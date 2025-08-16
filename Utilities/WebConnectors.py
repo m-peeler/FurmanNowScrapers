@@ -4,13 +4,17 @@ Created on Sun Jan 21 23:57:41 2024
 
 @author: mdavi
 """
-import pymysql
+# import pymysql MySQL packaged
 from bs4 import BeautifulSoup as soup
 import requests
 from abc import ABC, abstractmethod
 import traceback
 import json
 from typing import List
+import psycopg2
+import os
+from psycopg2.extras import DictCursor
+
 
 class Scraper(ABC):
     
@@ -85,28 +89,23 @@ class Scraper(ABC):
         return dct if dct is not None else default
 
 def formConnections():
-    filename = '/home/csdaemon/aux/userCred.txt'
-    username = ''
-    password = ''
-    with open(filename, 'r') as file:
-        credentials = file.readlines()
-        username = credentials[0].strip()
-        password = credentials[1].strip()
-    
-    connection = pymysql.connect(host='cs.furman.edu', \
-                                 user=username, \
-                                 password=password, \
-                                 db='FUNOW', \
-                                 charset='utf8mb4', \
-                                 cursorclass=pymysql.cursors.DictCursor,
-                                 read_timeout = 2,
-                                 write_timeout = 2)
-    
-        
-    return connection
+    try:
+        conn = psycopg2.connect(
+            dsn=os.environ['DATABASE_URL'],
+            cursor_factory=DictCursor,
+            connect_timeout=2,
+            application_name="FUNOW"
+        )
+        conn.autocommit = False
+        with conn.cursor() as cursor:
+            cursor.execute("SET TIME ZONE 'UTC';")
+        return conn
+    except psycopg2.Error as e:
+        print(f"Connection failed: {e}")
+        raise
 
 def youTubePullLatest(channelID, numRequested = 10):
-    filename = "/home/csdaemon/aux/youtubeAPICred.txt"
+    filename = "backend/aux/youtubeAPICred.txt"
     with open(filename, "r") as file:
         apiKey = file.readlines()[0].strip()
         headers = {"Accept": "application/json", "Referer": "Mozilla"}
@@ -119,7 +118,7 @@ def youTubePullLatest(channelID, numRequested = 10):
 
 def getLibraryAPIToken():
     link = "https://libcal.furman.edu/1.1/oauth/token"
-    filename = "/home/csdaemon/aux/libraryAPICred.txt"
+    filename = "backend/aux/libraryAPICred.txt" 
     file = open(filename, 'r')
     credentials = file.readlines()
     clientID = credentials[0].strip()

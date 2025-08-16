@@ -31,7 +31,7 @@ from RouteScraper import RouteScraper
 ##URL_GREENLINK_503_TIMES = ##"https://trackgreenlink.com/simple/regions/89/routes/4417/direction/12705"
 ##URL_GREENLINK_MAIN = "https://trackgreenlink.com"
 SHUTTLE_URL = "https://furmansaferide.ridesystems.net/Services/JSONPRelay.svc/GetMapVehiclePoints?apiKey=8882812681"
-URL_GREENLINK_LOCATION = "https://greenlink.cadavl.com:4437/SWIV/GTA/proxy/restWS/topo/vehicules"
+URL_GREENLINK_LOCATION = "https://swiv.greenlink.cadavl.com/SWIV/GTA/proxy/restWS/topo/vehicules"
 
 SHUTTLE_LOCATION_TABLE = "shuttleLocations"
 STOPS_DIST_TABLE = "stopsDistanceTable"
@@ -47,21 +47,33 @@ class Vehicle(Insertable, Directioned):
         self.updated = datetime.datetime.now()
 
     def updateInto(self, table, connection):
-        query = f"UPDATE `{table}` SET latitude = %s, longitude = %s, direction = %s, speed = %s, updated = %s, nextStopDistance = %s, nextStopID = %s WHERE vehicle = %s"
-        fields = (self.lat, self.lon, self.heading, self.speed, self.updated, self.nextStopDist, self.nextStopID, self.name)
+        query = """
+            UPDATE "{table}" 
+            SET latitude = %s, 
+                longitude = %s, 
+                direction = %s, 
+                speed = %s, 
+                updated = %s, 
+                "nextStopDistance" = %s, 
+                "nextStopID" = %s 
+            WHERE vehicle = %s
+        """.format(table=table)
+        fields = (self.lat, self.lon, self.heading, self.speed, 
+                 self.updated, self.nextStopDist, self.nextStopID, self.name)
         Vehicle.query(connection, (query, fields))
-        connection.commit()
         
     def insertInto(self, table, connection, commit=True):
-        attrs = [["vehicle", self.name],
-                 ["latitude", self.lat],
-                 ["longitude", self.lon],
-                 ["speed", self.speed],
-                 ["direction", self.heading],
-                 ["nextStopDistance", self.nextStopDist],
-                 ["nextStopID", self.nextStopID],
-                 ["updated", self.updated]]
-        print(attrs)        
+        attrs = [
+            ["vehicle", self.name],
+            ["latitude", self.lat],
+            ["longitude", self.lon],
+            ["speed", self.speed],
+            ["direction", self.heading],
+            ["nextStopDistance", self.nextStopDist],
+            ["nextStopID", self.nextStopID],
+            ["updated", self.updated]
+        ]
+        
         if self.capacity is not None:
             attrs.append(["capacity", self.capacity])
             
@@ -125,39 +137,63 @@ class BusScraper(WebConnectors.Scraper):
                 )
         return vehicles
 
-
 def main():
-    shutRoute = RouteScraper.loadRouteFromJSONFile("/home/csdaemon/aux/ShuttleRoute.json")
-    busRoute = RouteScraper.loadRouteFromJSONFile("/home/csdaemon/aux/503Route.json")
+    shutRoute = RouteScraper.loadRouteFromJSONFile("backend/aux/ShuttleRoute.json")
+    busRoute = RouteScraper.loadRouteFromJSONFile("backend/aux/503Route.json")
     
     shut = []
     shut += [(s, shutRoute) for s in ShuttleScraper().tryPull()]
     shut += [(b, busRoute) for b in BusScraper(busRoute.lineIDExternal).tryPull()]
             
     connection = WebConnectors.formConnections()
-    
-    for shuttle, route in shut:
-        stopDists = route.distToStops(shuttle)
-        isRunning = not (shuttle.lat is None)
-        shuttle.nextStopID = stopDists[0][0].stopOrderID if isRunning else None
-        shuttle.nextStopDist = stopDists[0][1] if isRunning else None
-        
-        shuttle.updateInto(SHUTTLE_LOCATION_TABLE, connection)
-        Clearable._clearHelper(STOPS_DIST_TABLE, connection, [["lineID", route.idInTable]], True)
-        for i, stops in enumerate(stopDists):
-            attrs = [["stopOrderID", stops[0].stopOrderID],
-                     ["lineID", stops[0].lineTableID],
-                     ["distFromVehicle", stops[1] if isRunning else None],
-                     ["vehicleStopsUntil", i if isRunning else None]]
-            Insertable._insertIntoHelper(STOPS_DIST_TABLE, connection, attrs, True)
+
+    try:
+        for shuttle, route in shut:
+            stopDists = route.distToStops(shuttle)
+            isRunning = not (shuttle.lat is None)
+            shuttle.nextStopID = stopDists[0][0].stopOrderID if isRunning else None
+            shuttle.nextStopDist = stopDists[0][1] if isRunning else None
             
-    clearOutdated = f"UPDATE `{SHUTTLE_LOCATION_TABLE}` SET latitude=%s, longitude=%s, direction=%s, speed=%s, updated=%s WHERE updated < (NOW() - INTERVAL 3 MINUTE)"
-    var = (None, None, None, None, datetime.datetime.now())
-    Queriable.query(connection, (clearOutdated, var))
-    clearStopsOutdated = f"UPDATE `{STOPS_DIST_TABLE}` SET distFromVehicle = %s, vehicleStopsUntil = %s, updated = %s WHERE updated < (NOW() - INTERVAL 3 MINUTE)"
-    stopVars = (None, None, datetime.datetime.now())
-    Queriable.query(connection, (clearStopsOutdated, stopVars))
-    connection.close()
+            shuttle.updateInto(SHUTTLE_LOCATION_TABLE, connection)
+            Clearable._clearHelper(STOPS_DIST_TABLE, connection, [["lineID", route.idInTable]], True)
+            for i, stops in enumerate(stopDists):
+                attrs = [
+                    ["stopOrderID", stops[0].stopOrderID],
+                    ["lineID", stops[0].lineTableID],
+                    ["distFromVehicle", stops[1] if isRunning else None],
+                    ["vehicleStopsUntil", i if isRunning else None],
+                    ["updated", datetime.datetime.now()]
+                ]
+                Insertable._insertIntoHelper(STOPS_DIST_TABLE, connection, attrs, True)
+                    
+                clearOutdated = """
+                    UPDATE "{table}"
+                    SET latitude = NULL,
+                        longitude = NULL,
+                        direction = NULL,
+                        speed = NULL,
+                        updated = %s
+                    WHERE updated < NOW() - INTERVAL '3 minutes'
+                """.format(table=SHUTTLE_LOCATION_TABLE)
+                Queriable.query(connection, (clearOutdated, (datetime.datetime.now(),)))
+                
+                clearStopsOutdated = """
+                    UPDATE "{table}"
+                    SET "distFromVehicle" = NULL,
+                        "vehicleStopsUntil" = NULL,
+                        updated = %s
+                    WHERE updated < NOW() - INTERVAL '3 minutes'
+                """.format(table=STOPS_DIST_TABLE)
+                Queriable.query(connection, (clearStopsOutdated, (datetime.datetime.now(),)))
+                
+                connection.commit()
+                
+    except Exception as e:
+        connection.rollback()
+        print(f"Error occurred: {e}")
+        raise
+    finally:
+        connection.close()
 
 if __name__ == "__main__":
     main()
